@@ -42,15 +42,26 @@ class RealLyricsAPI(private val client: Lrclibplus) : LyricsAPI {
             if (track.durationMs > 0) listOf("duration" to (track.durationMs / 1000).toString())
             else emptyList()
 
-        val entry = fetch("get", exactParams)?.let { json.decodeFromString<Entry>(it) }
-            ?: fetch("search", names)
+        val exact = fetch("get", exactParams)?.let { json.decodeFromString<Entry>(it) }
+
+        // An exact match with only plain lyrics is not final: a synced one may exist
+        // under a slightly different artist or album spelling.
+        val entry = if (!exact?.syncedLyrics.isNullOrBlank()) exact else {
+            val found = fetch("search", names)
                 ?.let { json.decodeFromString<List<Entry>>(it) }
-                ?.filter { it.duration != null && (seconds <= 0 || abs(it.duration - seconds) <= 10.0) }
-                ?.filter { !it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank() }
-                ?.minWithOrNull(
-                    compareBy<Entry> { it.syncedLyrics.isNullOrBlank() }
-                        .thenBy { abs((it.duration ?: 0.0) - seconds) })
-            ?: return null
+                .orEmpty()
+                .filter { it.duration != null && (seconds <= 0 || abs(it.duration - seconds) <= 10.0) }
+            val closest = compareBy<Entry> { abs((it.duration ?: 0.0) - seconds) }
+            // Synced timings from another edit drift, so require a close length when we
+            // already have the right plain text to fall back on.
+            val synced = found
+                .filter { !it.syncedLyrics.isNullOrBlank() }
+                .filter { exact == null || seconds <= 0 || abs((it.duration ?: 0.0) - seconds) <= 3.0 }
+                .minWithOrNull(closest)
+            synced
+                ?: exact?.takeIf { !it.plainLyrics.isNullOrBlank() }
+                ?: found.filter { !it.plainLyrics.isNullOrBlank() }.minWithOrNull(closest)
+        } ?: return null
 
         return LyricsResponse(
             syncedLyrics = entry.syncedLyrics?.let(LrcParser::parse)?.takeIf { it.isNotEmpty() },

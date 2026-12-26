@@ -13,7 +13,7 @@ plugins {
 
 spotubePlugin {
     name = "LRCLib Plus"
-    version = "0.1.0"
+    version = "0.1.1"
     apiVersion = "0.3.0"
     description = "Spotube music service provider plugin for LRCLib Plus"
     author = "fr.giugamer"
